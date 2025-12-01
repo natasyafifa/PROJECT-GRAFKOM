@@ -9,7 +9,7 @@ pygame.init()
 # ===========================
 WIDTH, HEIGHT = 900, 600
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("Weather Fusion Edu - Animated")
+pygame.display.set_caption("Weather Fusion Edu")
 clock = pygame.time.Clock()
 
 PANEL_HEIGHT = 70
@@ -19,56 +19,67 @@ GROUND_HEIGHT = 90
 FONT_SMALL = pygame.font.SysFont(None, 22)
 FONT_MED = pygame.font.SysFont(None, 26)
 
-# Colors
-SKY_TOP = (130, 190, 255)
-SKY_BOTTOM = (200, 250, 255)
-GROUND_COLOR = (100, 190, 120)
-
-# Sun settings (single, top-right)
+# Sun settings (satu, di pojok kanan atas)
 SUN_X = WIDTH - 90
 SUN_Y = 90
 SUN_RADIUS = 35
 
+# ===========================
+# LOAD BACKGROUND & UI ASSETS
+# ===========================
+# Pastikan file-file ini ada di folder yang sama dengan projek.py
+BG_MENU   = pygame.transform.scale(pygame.image.load("menu_bg.png").convert(),   (WIDTH, HEIGHT))
+BG_RULES  = pygame.transform.scale(pygame.image.load("rules_bg.png").convert(),  (WIDTH, HEIGHT))
+BG_PLAY   = pygame.transform.scale(pygame.image.load("play_bg.png").convert(),   (WIDTH, HEIGHT))
+BG_FINISH = pygame.transform.scale(pygame.image.load("finish_bg.png").convert(), (WIDTH, HEIGHT))
+
+# Tombol dari asset gambar (bukan digambar lagi)
+BTN_MULAI_IMG = pygame.image.load("btn_mulai.png").convert_alpha()
+BTN_RULES_IMG = pygame.image.load("btn_rules.png").convert_alpha()
+
+# Atur posisi tombol di menu
+btn_mulai_rect = BTN_MULAI_IMG.get_rect(center=(WIDTH // 2, HEIGHT // 2))
+btn_rules_rect = BTN_RULES_IMG.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 80))
 
 # ===========================
-# BACKGROUND & SUN DRAW
+# MISI (10 LEVEL)
 # ===========================
-def draw_background(time_s: float):
-    """Draw animated sky, static ground, and rotating sun rays."""
-    # Sky gradient with subtle breathing effect
-    for y in range(HEIGHT):
-        t = y / HEIGHT
-        pulse = (math.sin(time_s * 0.5) + 1) * 0.08  # 0..0.16
-        r = int(SKY_TOP[0] + (SKY_BOTTOM[0] - SKY_TOP[0]) * t + 20 * pulse)
-        g = int(SKY_TOP[1] + (SKY_BOTTOM[1] - SKY_TOP[1]) * t + 15 * pulse)
-        b = SKY_TOP[2]
-        pygame.draw.line(screen, (r, g, b), (0, y), (WIDTH, y))
+TYPE_LABEL = {
+    "cloud": "Awan Putih",
+    "cloudy": "Mendung",
+    "rain": "Hujan",
+    "storm": "Petir",
+    "rainbow": "Pelangi",
+}
 
-    # Static ground (no animation)
-    ground_y = HEIGHT - GROUND_HEIGHT
-    pygame.draw.rect(screen, GROUND_COLOR, (0, ground_y, WIDTH, GROUND_HEIGHT))
+MISSIONS = [
+    {"title": "Misi 1",  "desc": "Buat 1 awan mendung.",                 "target": {"cloudy": 1}},
+    {"title": "Misi 2",  "desc": "Buat 1 awan hujan.",                   "target": {"rain": 1}},
+    {"title": "Misi 3",  "desc": "Buat 1 awan petir.",                   "target": {"storm": 1}},
+    {"title": "Misi 4",  "desc": "Buat 1 pelangi.",                      "target": {"rainbow": 1}},
+    {"title": "Misi 5",  "desc": "Buat 1 pelangi dan 1 petir.",          "target": {"rainbow": 1, "storm": 1}},
+    {"title": "Misi 6",  "desc": "Buat 2 awan hujan.",                   "target": {"rain": 2}},
+    {"title": "Misi 7",  "desc": "Buat 2 pelangi.",                      "target": {"rainbow": 2}},
+    {"title": "Misi 8",  "desc": "Buat 2 petir.",                        "target": {"storm": 2}},
+    {"title": "Misi 9",  "desc": "Buat 3 awan hujan.",                   "target": {"rain": 3}},
+    {"title": "Misi 10", "desc": "Buat 3 pelangi.",                      "target": {"rainbow": 3}},
+]
 
-    # Sun with rotating rays at fixed position (top-right)
-    sun_pos = (SUN_X, SUN_Y)
-    pygame.draw.circle(screen, (255, 235, 150), sun_pos, SUN_RADIUS)
-
-    ray_count = 12
-    ray_length = 60
-    for i in range(ray_count):
-        angle = i * (2 * math.pi / ray_count) + time_s * 0.4
-        x1 = sun_pos[0] + math.cos(angle) * (SUN_RADIUS + 5)
-        y1 = sun_pos[1] + math.sin(angle) * (SUN_RADIUS + 5)
-        x2 = sun_pos[0] + math.cos(angle) * (SUN_RADIUS + ray_length)
-        y2 = sun_pos[1] + math.sin(angle) * (SUN_RADIUS + ray_length)
-        pygame.draw.aaline(screen, (255, 240, 200), (x1, y1), (x2, y2))
-
-    # UI panel
-    pygame.draw.rect(screen, (245, 245, 245), (0, 0, WIDTH, PANEL_HEIGHT))
-    pygame.draw.line(screen, (200, 200, 200), (0, PANEL_HEIGHT), (WIDTH, PANEL_HEIGHT), 2)
-
+current_mission_index = 0
+mission_cleared = False
+mission_clear_timer = 0.0
 
 # ===========================
-# BUTTON CLASS
+# GAME STATES
+# ===========================
+STATE_MENU     = "menu"
+STATE_RULES    = "rules"
+STATE_PLAYING  = "playing"
+STATE_FINISHED = "finished"
+game_state = STATE_MENU
+
+# ===========================
+# BUTTON KECIL DI DALAM GAME (AWAN, MENDUNG, HUJAN)
 # ===========================
 class Button:
     def __init__(self, x, y, w, h, text, weather_type):
@@ -76,16 +87,43 @@ class Button:
         self.text = text
         self.weather_type = weather_type
 
+    def draw_icon(self, surface):
+        cx = self.rect.left + 22
+        cy = self.rect.centery
+        if self.weather_type == "cloud":
+            pygame.draw.circle(surface, (255, 255, 255), (cx - 6, cy), 7)
+            pygame.draw.circle(surface, (255, 255, 255), (cx + 4, cy), 7)
+            pygame.draw.circle(surface, (255, 255, 255), (cx - 1, cy - 6), 8)
+        elif self.weather_type == "cloudy":
+            pygame.draw.circle(surface, (200, 200, 205), (cx - 6, cy), 7)
+            pygame.draw.circle(surface, (200, 200, 205), (cx + 4, cy), 7)
+            pygame.draw.circle(surface, (200, 200, 205), (cx - 1, cy - 6), 8)
+        elif self.weather_type == "rain":
+            pygame.draw.circle(surface, (205, 205, 230), (cx - 6, cy - 2), 7)
+            pygame.draw.circle(surface, (205, 205, 230), (cx + 4, cy - 2), 7)
+            pygame.draw.line(surface, (130, 150, 255), (cx - 8, cy + 5), (cx - 8, cy + 10), 2)
+            pygame.draw.line(surface, (130, 150, 255), (cx + 2, cy + 5), (cx + 2, cy + 10), 2)
+
     def draw(self, surface):
         mouse_pos = pygame.mouse.get_pos()
         is_hover = self.rect.collidepoint(mouse_pos)
 
-        base_color = (230, 230, 230)
-        hover_color = (210, 210, 210)
-        border_color = (80, 80, 80)
+        base_top = (235, 235, 235)
+        base_bot = (220, 220, 220)
+        if is_hover:
+            base_top = (245, 245, 245)
+            base_bot = (230, 230, 230)
 
-        pygame.draw.rect(surface, hover_color if is_hover else base_color, self.rect, border_radius=10)
-        pygame.draw.rect(surface, border_color, self.rect, 2, border_radius=10)
+        shadow_rect = self.rect.copy()
+        shadow_rect.move_ip(0, 3)
+        pygame.draw.rect(surface, (200, 200, 200), shadow_rect, border_radius=10)
+
+        pygame.draw.rect(surface, base_bot, self.rect, border_radius=10)
+        inner = self.rect.inflate(-2, -2)
+        pygame.draw.rect(surface, base_top, inner, border_radius=9)
+        pygame.draw.rect(surface, (100, 100, 100), self.rect, 1, border_radius=10)
+
+        self.draw_icon(surface)
 
         txt_surf = FONT_SMALL.render(self.text, True, (0, 0, 0))
         txt_rect = txt_surf.get_rect(center=self.rect.center)
@@ -94,9 +132,8 @@ class Button:
     def is_clicked(self, mx, my):
         return self.rect.collidepoint(mx, my)
 
-
 # ===========================
-# SUN OBJECT (INTERACTIVE BUT NOT REMOVED)
+# SUN OBJECT (INTERACTABLE, TIDAK PERNAH HILANG)
 # ===========================
 class SunObject:
     def __init__(self, x, y, radius):
@@ -108,37 +145,29 @@ class SunObject:
     def is_clicked(self, mx, my):
         return (mx - self.x) ** 2 + (my - self.y) ** 2 <= self.radius ** 2
 
-
 sun_obj = SunObject(SUN_X, SUN_Y, SUN_RADIUS)
 
-
 # ===========================
-# WEATHER OBJECT CLASS
+# WEATHER OBJECT
 # ===========================
 class WeatherObject:
     def __init__(self, x, y, wtype):
         self.x = float(x)
-        self.y = float(y)        # current draw center
-        self.base_y = float(y)   # rest position for bobbing
+        self.y = float(y)
+        self.base_y = float(y)
         self.type = wtype        # "cloud", "cloudy", "rain", "storm", "rainbow"
         self.size = 60
 
-        # Animation state
-        self.t = random.uniform(0, 10)  # phase for bobbing
+        self.t = random.uniform(0, 10)
         self.vx = random.uniform(-15, 15) if wtype in ("cloud", "cloudy", "rain", "storm") else 0.0
 
-        # Rain particle data
         self.raindrops = []
         if wtype in ("rain", "storm"):
             self._init_raindrops()
 
-        # Lightning flash timer
         self.flash_timer = 0.0
-
-        # Rainbow fade-in alpha
         self.alpha = 0 if wtype == "rainbow" else 255
 
-    # ---------- helpers ----------
     def _init_raindrops(self):
         ground_y = HEIGHT - GROUND_HEIGHT
         for _ in range(30):
@@ -147,34 +176,25 @@ class WeatherObject:
             speed = random.uniform(180, 260)
             self.raindrops.append([rx, ry, speed])
 
-    # ---------- update ----------
     def update(self, dt: float):
         self.t += dt
-
-        # bobbing
         bob = math.sin(self.t * 1.2) * 4
         self.y = self.base_y + bob
 
-        # gentle horizontal drift
         self.x += self.vx * dt
         if self.x < -80:
             self.x = WIDTH + 80
         elif self.x > WIDTH + 80:
             self.x = -80
 
-        # update rain particles
         if self.type in ("rain", "storm"):
             self._update_rain(dt)
-
-        # storm lightning flashing
         if self.type == "storm":
             self._update_lightning(dt)
 
-        # rainbow fade-in
         if self.type == "rainbow" and self.alpha < 255:
-            self.alpha = min(255, self.alpha + dt * 255)  # fade in ~1s
+            self.alpha = min(255, self.alpha + dt * 255)
 
-    # ---------- rain update ----------
     def _update_rain(self, dt: float):
         ground_y = HEIGHT - GROUND_HEIGHT
         for drop in self.raindrops:
@@ -184,13 +204,11 @@ class WeatherObject:
                 drop[1] = random.uniform(self.y + 5, self.y + 25)
                 drop[2] = random.uniform(180, 260)
 
-    # ---------- lightning update ----------
     def _update_lightning(self, dt: float):
         self.flash_timer -= dt
         if self.flash_timer < 0 and random.random() < 0.02:
             self.flash_timer = random.uniform(0.08, 0.18)
 
-    # ---------- draw ----------
     def draw(self):
         if self.type == "cloud":
             self.draw_cloud((255, 255, 255))
@@ -206,9 +224,7 @@ class WeatherObject:
         elif self.type == "rainbow":
             self.draw_rainbow()
 
-    # ---------- drawing helpers ----------
     def draw_cloud(self, color):
-        # multi-circle soft cloud
         for i in range(3):
             offset = (-20 + i * 20)
             pygame.draw.circle(screen, color, (int(self.x + offset), int(self.y)), 24)
@@ -235,7 +251,6 @@ class WeatherObject:
         pygame.draw.aalines(screen, (255, 255, 180), False, points, 2)
 
     def draw_rainbow(self):
-        # thin, smooth, realistic rainbow
         colors = [
             (255, 0, 0),
             (255, 127, 0),
@@ -266,22 +281,19 @@ class WeatherObject:
 
         screen.blit(rainbow_surf, (self.x - surf_w // 2, self.y - surf_h + 10))
 
-    # ---------- interaction ----------
     def is_clicked(self, mx, my):
         return (mx - self.x) ** 2 + (my - self.y) ** 2 < (self.size // 2) ** 2
-
 
 # ===========================
 # FUSION RULES
 # ===========================
 fusion_rules = {
-    ("cloud", "cloud"): "cloudy",   # awan putih + awan putih = mendung
-    ("cloudy", "cloudy"): "rain",  # mendung + mendung = hujan
-    ("rain", "rain"): "storm",     # hujan + hujan = petir
-    ("rain", "sun"): "rainbow",    # hujan + matahari = pelangi
-    ("cloud", "sun"): "rainbow",   # awan putih + matahari = pelangi
+    ("cloud", "cloud"): "cloudy",
+    ("cloudy", "cloudy"): "rain",
+    ("rain", "rain"): "storm",
+    ("rain", "sun"): "rainbow",
+    ("cloud", "sun"): "rainbow",
 }
-
 
 def fuse(a, b):
     key1 = (a.type, b.type)
@@ -292,58 +304,52 @@ def fuse(a, b):
         return fusion_rules[key2]
     return None
 
-
 # ===========================
-# INITIAL OBJECTS & BUTTONS
+# OBJECT & BUTTON SETUP
 # ===========================
-objects = [
-    WeatherObject(260, 320, "cloud"),
-    WeatherObject(420, 320, "cloud"),
-    # tidak ada objek sun di sini; hanya sun di pojok kanan atas
-]
+def reset_objects_for_new_mission():
+    global objects, selected
+    objects = [
+        WeatherObject(WIDTH * 0.3, HEIGHT * 0.55, "cloud"),
+        WeatherObject(WIDTH * 0.5, HEIGHT * 0.55, "cloud"),
+    ]
+    selected = None
 
-selected = None
+reset_objects_for_new_mission()
 
 buttons = []
 button_labels = [
-    ("+ Awan Putih", "cloud"),
-    ("+ Mendung", "cloudy"),
-    ("+ Hujan", "rain"),
-    # tidak ada tombol matahari agar hanya ada satu sun
+    ("Awan Putih", "cloud"),
+    ("Mendung", "cloudy"),
+    ("Hujan", "rain"),
 ]
-btn_w, btn_h = 150, 35
-margin_x = 20
+btn_w, btn_h = 160, 38
 gap_x = 10
-start_x = margin_x
+total_width = len(button_labels) * btn_w + (len(button_labels) - 1) * gap_x
+start_x = (WIDTH - total_width) // 2
 start_y = (PANEL_HEIGHT - btn_h) // 2
-
 for text, wtype in button_labels:
     buttons.append(Button(start_x, start_y, btn_w, btn_h, text, wtype))
     start_x += btn_w + gap_x
 
+selected = None
 
-def spawn_weather_object(wtype):
-    # spawn di area main (di bawah panel, di atas tanah)
-    min_y = PANEL_HEIGHT + 90
-    max_y = HEIGHT - GROUND_HEIGHT - 80
-    x = random.randint(80, WIDTH - 80)
-    y = random.randint(min_y, max_y)
-    objects.append(WeatherObject(x, y, wtype))
-
-
-# ===========================
-# MAIN LOOP STATE (DRAG & DROP)
-# ===========================
-running = True
-time_s = 0.0
-
-mouse_down_obj = None      # objek yang diklik saat mouse down (bisa sun atau cuaca)
-dragging_obj = None        # objek yang sedang di-drag (hanya cuaca)
+# drag state
+mouse_down_obj = None
+dragging_obj = None
 drag_offset_x = 0.0
 drag_offset_y = 0.0
 mouse_down_pos = (0, 0)
 mouse_down_time = 0.0
 
+time_s = 0.0
+running = True
+
+def count_types():
+    counts = {}
+    for obj in objects:
+        counts[obj.type] = counts.get(obj.type, 0) + 1
+    return counts
 
 # ===========================
 # MAIN LOOP
@@ -353,143 +359,271 @@ while running:
     dt = dt_ms / 1000.0
     time_s += dt
 
-    screen.fill((0, 0, 0))
-    draw_background(time_s)
-
-    # ---------- EVENT HANDLING ----------
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
 
-        # Mouse button down
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            mx, my = pygame.mouse.get_pos()
+        # ===== MENU EVENTS =====
+        if game_state == STATE_MENU:
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mx, my = pygame.mouse.get_pos()
+                if btn_mulai_rect.collidepoint(mx, my):
+                    game_state = STATE_PLAYING
+                    current_mission_index = 0
+                    mission_cleared = False
+                    reset_objects_for_new_mission()
+                elif btn_rules_rect.collidepoint(mx, my):
+                    game_state = STATE_RULES
 
-            # cek klik button UI
-            button_clicked = False
-            for btn in buttons:
-                if btn.is_clicked(mx, my):
-                    spawn_weather_object(btn.weather_type)
-                    button_clicked = True
-                    break
+        # ===== RULES EVENTS =====
+        elif game_state == STATE_RULES:
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mx, my = pygame.mouse.get_pos()
+                back_surf = FONT_MED.render("Kembali", True, (0, 0, 0))
+                back_rect = back_surf.get_rect(center=(WIDTH // 2, HEIGHT - 50))
+                if back_rect.collidepoint(mx, my):
+                    game_state = STATE_MENU
 
-            if button_clicked:
+        # ===== FINISHED EVENTS =====
+        elif game_state == STATE_FINISHED:
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                running = False
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                running = False
+
+        # ===== PLAYING EVENTS =====
+        elif game_state == STATE_PLAYING:
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mx, my = pygame.mouse.get_pos()
+
+                # tombol awan/mendung/hujan
+                button_clicked = False
+                for btn in buttons:
+                    if btn.is_clicked(mx, my):
+                        min_y = PANEL_HEIGHT + 90
+                        max_y = HEIGHT - GROUND_HEIGHT - 80
+                        x = random.randint(80, WIDTH - 80)
+                        y = random.randint(min_y, max_y)
+                        objects.append(WeatherObject(x, y, btn.weather_type))
+                        button_clicked = True
+                        break
+
+                if button_clicked:
+                    mouse_down_obj = None
+                    dragging_obj = None
+                    continue
+
+                # klik objek cuaca
+                clicked_obj = None
+                for obj in reversed(objects):
+                    if obj.is_clicked(mx, my):
+                        clicked_obj = obj
+                        break
+
+                if clicked_obj is None and sun_obj.is_clicked(mx, my):
+                    clicked_obj = sun_obj
+
+                mouse_down_obj = clicked_obj
+                mouse_down_pos = (mx, my)
+                mouse_down_time = time_s
+
+                if isinstance(clicked_obj, WeatherObject):
+                    dragging_obj = clicked_obj
+                    drag_offset_x = dragging_obj.x - mx
+                    drag_offset_y = dragging_obj.y - my
+                else:
+                    dragging_obj = None
+
+            if event.type == pygame.MOUSEMOTION:
+                if dragging_obj is not None and pygame.mouse.get_pressed()[0]:
+                    mx, my = event.pos
+                    dragging_obj.x = mx + drag_offset_x
+                    dragging_obj.y = my + drag_offset_y
+                    dragging_obj.base_y = dragging_obj.y
+
+                    min_y = PANEL_HEIGHT + 50
+                    max_y = HEIGHT - GROUND_HEIGHT - 40
+                    min_x = 40
+                    max_x = WIDTH - 40
+
+                    dragging_obj.y = max(min_y, min(max_y, dragging_obj.y))
+                    dragging_obj.base_y = dragging_obj.y
+                    dragging_obj.x = max(min_x, min(max_x, dragging_obj.x))
+
+            if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                mx, my = pygame.mouse.get_pos()
+                if mouse_down_obj is not None:
+                    dx = mx - mouse_down_pos[0]
+                    dy = my - mouse_down_pos[1]
+                    dist_sq = dx * dx + dy * dy
+                    duration = time_s - mouse_down_time
+
+                    if dist_sq < 25 and duration < 0.3:
+                        clicked_obj = mouse_down_obj
+                        if clicked_obj is not None:
+                            if selected is None:
+                                selected = clicked_obj
+                            else:
+                                if selected is clicked_obj:
+                                    selected = None
+                                else:
+                                    result_type = fuse(selected, clicked_obj)
+                                    if result_type:
+                                        def get_pos(o):
+                                            if isinstance(o, WeatherObject):
+                                                return o.x, o.y
+                                            else:
+                                                return sun_obj.x, sun_obj.y
+
+                                        x1, y1 = get_pos(selected)
+                                        x2, y2 = get_pos(clicked_obj)
+                                        new_x = (x1 + x2) / 2
+                                        new_y = (y1 + y2) / 2
+                                        objects.append(WeatherObject(new_x, new_y, result_type))
+
+                                        if isinstance(selected, WeatherObject) and selected in objects:
+                                            objects.remove(selected)
+                                        if isinstance(clicked_obj, WeatherObject) and clicked_obj in objects:
+                                            objects.remove(clicked_obj)
+
+                                    selected = None
+
                 mouse_down_obj = None
                 dragging_obj = None
-                continue
 
-            # cek klik objek cuaca dari atas (terakhir digambar)
-            clicked_obj = None
-            for obj in reversed(objects):
-                if obj.is_clicked(mx, my):
-                    clicked_obj = obj
-                    break
+    # ================== DRAW PER STATE ==================
+    if game_state == STATE_MENU:
+        screen.blit(BG_MENU, (0, 0))
+        screen.blit(BTN_MULAI_IMG, btn_mulai_rect)
+        screen.blit(BTN_RULES_IMG, btn_rules_rect)
 
-            # jika tidak klik objek cuaca, cek klik matahari
-            if clicked_obj is None and sun_obj.is_clicked(mx, my):
-                clicked_obj = sun_obj
+    elif game_state == STATE_RULES:
+        screen.blit(BG_RULES, (0, 0))
+        # tombol back tulisan biasa
+        back_text = "Kembali"
+        back_surf = FONT_MED.render(back_text, True, (0, 0, 0))
+        back_rect = back_surf.get_rect(center=(WIDTH // 2, HEIGHT - 50))
+        bg = back_rect.inflate(20, 10)
+        pygame.draw.rect(screen, (255, 230, 100), bg)
+        pygame.draw.rect(screen, (0, 0, 0), bg, 2)
+        screen.blit(back_surf, back_rect)
 
-            mouse_down_obj = clicked_obj
-            mouse_down_pos = (mx, my)
-            mouse_down_time = time_s
+    elif game_state == STATE_FINISHED:
+        screen.blit(BG_FINISH, (0, 0))
+        info = "Klik di mana saja atau tekan ESC untuk keluar"
+        info_surf = FONT_SMALL.render(info, True, (255, 255, 255))
+        info_rect = info_surf.get_rect(center=(WIDTH // 2, HEIGHT - 30))
+        screen.blit(info_surf, info_rect)
 
-            # mulai drag hanya kalau objek cuaca (bukan matahari)
-            if isinstance(clicked_obj, WeatherObject):
-                dragging_obj = clicked_obj
-                drag_offset_x = dragging_obj.x - mx
-                drag_offset_y = dragging_obj.y - my
-            else:
-                dragging_obj = None
+    elif game_state == STATE_PLAYING:
+        # background utama game
+        screen.blit(BG_PLAY, (0, 0))
 
-        # Mouse move -> drag
-        if event.type == pygame.MOUSEMOTION:
-            if dragging_obj is not None and pygame.mouse.get_pressed()[0]:
-                mx, my = event.pos
-                dragging_obj.x = mx + drag_offset_x
-                dragging_obj.y = my + drag_offset_y
-                dragging_obj.base_y = dragging_obj.y  # supaya bobbing relatif ke posisi baru
+        # matahari + sinar (di atas background)
+        sun_pos = (SUN_X, SUN_Y)
+        pygame.draw.circle(screen, (255, 235, 150), sun_pos, SUN_RADIUS)
+        ray_count = 12
+        ray_length = 60
+        for i in range(ray_count):
+            angle = i * (2 * math.pi / ray_count) + time_s * 0.4
+            x1 = sun_pos[0] + math.cos(angle) * (SUN_RADIUS + 5)
+            y1 = sun_pos[1] + math.sin(angle) * (SUN_RADIUS + 5)
+            x2 = sun_pos[0] + math.cos(angle) * (SUN_RADIUS + ray_length)
+            y2 = sun_pos[1] + math.sin(angle) * (SUN_RADIUS + ray_length)
+            pygame.draw.aaline(screen, (255, 240, 200), (x1, y1), (x2, y2))
 
-                # batasi gerakan supaya tidak masuk panel atau ke bawah tanah
-                min_y = PANEL_HEIGHT + 40
-                max_y = HEIGHT - GROUND_HEIGHT - 40
-                min_x = 40
-                max_x = WIDTH - 40
+        # panel atas semi-transparan
+        panel_surf = pygame.Surface((WIDTH, PANEL_HEIGHT), pygame.SRCALPHA)
+        panel_surf.fill((245, 245, 245, 220))
+        screen.blit(panel_surf, (0, 0))
+        pygame.draw.line(screen, (200, 200, 200), (0, PANEL_HEIGHT), (WIDTH, PANEL_HEIGHT), 2)
 
-                dragging_obj.y = max(min_y, min(max_y, dragging_obj.y))
-                dragging_obj.base_y = dragging_obj.y
-                dragging_obj.x = max(min_x, min(max_x, dragging_obj.x))
+        # update + draw objek
+        for obj in objects:
+            obj.update(dt)
+            obj.draw()
+            if obj is selected:
+                pygame.draw.circle(
+                    screen,
+                    (255, 255, 0),
+                    (int(obj.x), int(obj.y)),
+                    obj.size // 2 + 10,
+                    2,
+                )
 
-        # Mouse up -> cek apakah ini klik (bukan cuma drag)
-        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-            mx, my = pygame.mouse.get_pos()
-
-            if mouse_down_obj is not None:
-                dx = mx - mouse_down_pos[0]
-                dy = my - mouse_down_pos[1]
-                dist_sq = dx * dx + dy * dy
-                duration = time_s - mouse_down_time
-
-                # threshold: gerakan kecil & cepat = dianggap klik
-                if dist_sq < 25 and duration < 0.3:
-                    clicked_obj = mouse_down_obj
-
-                    if clicked_obj is not None:
-                        if selected is None:
-                            selected = clicked_obj
-                        else:
-                            if selected is clicked_obj:
-                                selected = None
-                            else:
-                                result_type = fuse(selected, clicked_obj)
-                                if result_type:
-                                    new_x = (selected.x + clicked_obj.x) / 2
-                                    new_y = (selected.y + clicked_obj.y) / 2
-                                    objects.append(WeatherObject(new_x, new_y, result_type))
-
-                                    # hapus objek yang bukan matahari
-                                    if isinstance(selected, WeatherObject) and selected in objects:
-                                        objects.remove(selected)
-                                    if isinstance(clicked_obj, WeatherObject) and clicked_obj in objects:
-                                        objects.remove(clicked_obj)
-
-                                selected = None
-
-            # reset drag state
-            mouse_down_obj = None
-            dragging_obj = None
-
-    # ---------- UPDATE & DRAW OBJECTS ----------
-    for obj in objects:
-        obj.update(dt)
-        obj.draw()
-
-        # highlight jika selected
-        if obj is selected:
+        if selected is sun_obj:
             pygame.draw.circle(
                 screen,
                 (255, 255, 0),
-                (int(obj.x), int(obj.y)),
-                obj.size // 2 + 10,
+                (int(sun_obj.x), int(sun_obj.y)),
+                int(sun_obj.radius) + 10,
                 2,
             )
 
-    # highlight matahari jika sedang selected
-    if selected is sun_obj:
-        pygame.draw.circle(
-            screen,
-            (255, 255, 0),
-            (int(sun_obj.x), int(sun_obj.y)),
-            int(sun_obj.radius) + 10,
-            2,
-        )
+        # progress misi
+        counts = count_types()
+        mission = MISSIONS[current_mission_index]
+        target = mission["target"]
 
-    # ---------- DRAW UI ----------
-    for btn in buttons:
-        btn.draw(screen)
+        if not mission_cleared:
+            done = True
+            for t, need in target.items():
+                if counts.get(t, 0) < need:
+                    done = False
+                    break
+            if done:
+                mission_cleared = True
+                mission_clear_timer = 2.0
+        else:
+            mission_clear_timer -= dt
+            if mission_clear_timer <= 0:
+                current_mission_index += 1
+                if current_mission_index >= len(MISSIONS):
+                    game_state = STATE_FINISHED
+                else:
+                    mission_cleared = False
+                    reset_objects_for_new_mission()
 
-    info_text = "Klik tombol untuk menambah cuaca. Drag & drop untuk memindah. Klik 2 objek untuk digabung."
-    info_surf = FONT_SMALL.render(info_text, True, (30, 30, 30))
-    screen.blit(info_surf, (20, HEIGHT - 30))
+        # tombol awan/mendung/hujan
+        for btn in buttons:
+            btn.draw(screen)
+
+        # mission panel
+        mission_rect = pygame.Rect(20, PANEL_HEIGHT + 10, WIDTH - 40, 60)
+        shadow = mission_rect.copy()
+        shadow.move_ip(0, 3)
+        pygame.draw.rect(screen, (200, 200, 200), shadow, border_radius=12)
+        pygame.draw.rect(screen, (255, 252, 240), mission_rect, border_radius=12)
+        pygame.draw.rect(screen, (210, 200, 170), mission_rect, 1, border_radius=12)
+
+        if mission_cleared:
+            title = f"{mission['title']} Selesai!"
+            desc = "Bagus! Bersiap ke misi berikutnya..."
+        else:
+            title = f"{mission['title']} - {mission['desc']}"
+            parts = []
+            for t, need in target.items():
+                label = TYPE_LABEL.get(t, t)
+                have = counts.get(t, 0)
+                parts.append(f"{label}: {have}/{need}")
+            desc = " | ".join(parts)
+
+        title_surf = FONT_MED.render(title, True, (80, 60, 40))
+        title_rect = title_surf.get_rect(midleft=(mission_rect.left + 14, mission_rect.top + 18))
+        screen.blit(title_surf, title_rect)
+
+        desc_surf = FONT_SMALL.render(desc, True, (90, 80, 60))
+        desc_rect = desc_surf.get_rect(midleft=(mission_rect.left + 14, mission_rect.bottom - 18))
+        screen.blit(desc_surf, desc_rect)
+
+        # info kecil di bawah
+        info_text = "Drag & drop awan, lalu klik 2 cuaca (termasuk matahari) untuk melakukan fusion."
+        info_surf = FONT_SMALL.render(info_text, True, (245, 245, 245))
+        info_bg = info_surf.get_rect()
+        info_bg.inflate_ip(20, 10)
+        info_bg.midbottom = (WIDTH // 2, HEIGHT - 10)
+        pygame.draw.rect(screen, (40, 40, 60), info_bg, border_radius=14)
+        screen.blit(info_surf, info_surf.get_rect(center=info_bg.center))
 
     pygame.display.flip()
 
